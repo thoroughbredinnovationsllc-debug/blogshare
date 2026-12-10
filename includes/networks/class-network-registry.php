@@ -28,7 +28,7 @@ class Network_Registry {
 			 *
 			 * @param Network[] $networks Network instances.
 			 */
-			$list           = apply_filters( 'blogshare_networks', array( new Facebook(), new Instagram() ) );
+			$list           = apply_filters( 'blogshare_networks', array( new Facebook(), new Instagram(), new LinkedIn() ) );
 			self::$networks = array();
 			foreach ( $list as $network ) {
 				if ( $network instanceof Network ) {

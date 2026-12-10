@@ -7,6 +7,7 @@
 
 namespace BlogShare;
 
+use BlogShare\Networks\LinkedIn_Connection;
 use BlogShare\Networks\Meta_Connection;
 
 if ( ! defined( 'ABSPATH' ) ) {
@@ -34,6 +35,7 @@ class Plugin {
 			Settings_Page::init();
 			Editor_Box::init();
 			Meta_Connection::init();
+			LinkedIn_Connection::init();
 		}
 	}
 

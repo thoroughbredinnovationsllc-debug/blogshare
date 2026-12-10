@@ -12,6 +12,9 @@ use BlogShare\Share_Service;
 use BlogShare\Teaser_Generator;
 use BlogShare\Networks\Facebook;
 use BlogShare\Networks\Instagram;
+use BlogShare\Networks\LinkedIn;
+use BlogShare\Networks\LinkedIn_Client;
+use BlogShare\Networks\LinkedIn_Connection;
 
 $failures = 0;
 $count    = 0;
@@ -174,6 +177,128 @@ bs_fake_response( array( 'access_token' => 'short' ) );
 bs_fake_response( array( 'access_token' => 'long' ) );
 bs_fake_response( array( 'data' => array() ) );
 check( 'login with no Pages is an error', is_wp_error( \BlogShare\Networks\Meta_Connection::import_accounts( 'c' ) ) );
+
+// LinkedIn: little text escaping and hashtags.
+
+check( 'LinkedIn escapes reserved characters', 'Price \\(2026\\) \\@ 50% off\\_now \\*wow\\* a\\\\b' === LinkedIn_Client::little_text( 'Price (2026) @ 50% off_now *wow* a\\b' ) );
+check( 'LinkedIn turns hashtags into hashtag templates', 'Read it {hashtag|\\#|SEO} {hashtag|\\#|Marketing2026}' === LinkedIn_Client::little_text( 'Read it #SEO #Marketing2026' ) );
+check( 'LinkedIn escapes # that is not a hashtag', 'Item \\#1 \\# ok' === LinkedIn_Client::little_text( 'Item #1 # ok' ) );
+
+$li = new LinkedIn();
+check( 'LinkedIn blocks unpublished posts', '' !== $li->share_blocker( $draft ) );
+check( 'LinkedIn commentary kept within 3000 characters', 3000 === mb_strlen( $li->compose( str_repeat( 'b', 4000 ), new WP_Post() ) ) );
+check( 'LinkedIn commentary has no URL added', 'Hello' === $li->compose( ' Hello ', new WP_Post() ) );
+
+// LinkedIn sign-in: code -> token -> Pages the member can post to.
+reset_state();
+Settings::save( array( 'linkedin_client_id' => 'li-id', 'linkedin_client_secret' => 'li-secret' ) );
+check( 'LinkedIn client secret stored encrypted', false === strpos( serialize( get_option( Settings::OPTION ) ), 'li-secret' ) && LinkedIn_Connection::is_configured() );
+$auth_url = LinkedIn_Connection::authorize_url( 'st8' );
+check( 'LinkedIn authorize URL asks for organization scopes', false !== strpos( $auth_url, 'scope=rw_organization_admin%20w_organization_social' ) && false !== strpos( $auth_url, 'state=st8' ) );
+bs_fake_response( array( 'access_token' => 'li-token', 'expires_in' => 5184000 ) );
+bs_fake_response(
+	array(
+		'elements' => array(
+			array( 'role' => 'ADMINISTRATOR', 'organizationTarget' => 'urn:li:organization:111', 'state' => 'APPROVED' ),
+			array( 'role' => 'CONTENT_ADMINISTRATOR', 'organization' => 'urn:li:organization:222', 'state' => 'APPROVED' ),
+			array( 'role' => 'ANALYST', 'organizationTarget' => 'urn:li:organization:333', 'state' => 'APPROVED' ),
+		),
+	)
+);
+bs_fake_response( array( 'localizedName' => 'Thoroughbred Innovations', 'vanityName' => 'thoroughbred' ) );
+bs_fake_response( array( 'message' => 'Not enough permissions' ), 403 );
+$n = LinkedIn_Connection::import_accounts( 'li-code' );
+check( 'LinkedIn imports Pages where the member can post', 2 === $n && null !== Accounts::get( 'linkedin:111' ) && null !== Accounts::get( 'linkedin:222' ) && null === Accounts::get( 'linkedin:333' ) );
+$li_acct = Accounts::get( 'linkedin:111' );
+check( 'LinkedIn Page name and link stored', 'Thoroughbred Innovations' === $li_acct['name'] && 'https://www.linkedin.com/company/thoroughbred/' === $li_acct['extra']['link'] );
+check( 'LinkedIn Page name falls back when lookup fails', 'LinkedIn Page 222' === Accounts::get( 'linkedin:222' )['name'] );
+check( 'LinkedIn token stored encrypted', 'li-token' !== $li_acct['token'] && 'li-token' === Accounts::token( $li_acct ) );
+$tok_req = $GLOBALS['bs_sent'][0];
+check( 'LinkedIn code exchange sends code, redirect and secret', 'authorization_code' === $tok_req[2]['body']['grant_type'] && 'li-code' === $tok_req[2]['body']['code'] && 'li-secret' === $tok_req[2]['body']['client_secret'] );
+$acl_req = $GLOBALS['bs_sent'][1];
+check( 'LinkedIn API calls send version and Rest.li headers', LinkedIn_Client::VERSION === $acl_req[2]['headers']['LinkedIn-Version'] && '2.0.0' === $acl_req[2]['headers']['X-Restli-Protocol-Version'] && 'Bearer li-token' === $acl_req[2]['headers']['Authorization'] );
+$status = LinkedIn_Connection::status();
+check( 'LinkedIn without refresh token shows expiry date', 'ok' === $status['level'] && false !== strpos( $status['text'], 'expires on' ) );
+check( 'Meta accounts untouched by LinkedIn connect', array() === Accounts::all( 'facebook' ) );
+
+reset_state();
+Settings::save( array( 'linkedin_client_id' => 'li-id', 'linkedin_client_secret' => 'li-secret' ) );
+bs_fake_response( array( 'access_token' => 'li-token', 'expires_in' => 5184000 ) );
+bs_fake_response( array( 'elements' => array() ) );
+check( 'LinkedIn sign-in with no admin Pages is an error', is_wp_error( LinkedIn_Connection::import_accounts( 'c' ) ) );
+
+// LinkedIn share: image upload + article post.
+reset_state();
+Settings::save( array( 'linkedin_client_id' => 'li-id', 'linkedin_client_secret' => 'li-secret' ) );
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'li-token' ) ) );
+update_option( LinkedIn_Connection::AUTH_OPTION, array( 'expires_at' => time() + 50 * DAY_IN_SECONDS ) );
+bs_fake_response( array( 'value' => array( 'uploadUrl' => 'https://upload.example/abc', 'image' => 'urn:li:image:IMG1' ) ) );
+bs_fake_response( '', 201 );
+bs_fake_response( '', 201, array( 'x-restli-id' => 'urn:li:share:777' ) );
+$post                       = new WP_Post();
+$post->thumb_id             = 5;
+$post->post_excerpt         = 'A short summary.';
+$GLOBALS['bs_current_post'] = $post;
+$results = Share_Service::share( $post, array( 'linkedin:111' ), array( 'linkedin' => 'Big news (really) #SEO' ) );
+check( 'LinkedIn share succeeds with post URL', $results[0]['success'] && 'https://www.linkedin.com/feed/update/urn:li:share:777/' === $results[0]['remote_url'] );
+$init = $GLOBALS['bs_sent'][0];
+check( 'LinkedIn image upload initialized for the organization', false !== strpos( $init[1], 'rest/images?action=initializeUpload' ) && 'urn:li:organization:111' === json_decode( $init[2]['body'], true )['initializeUploadRequest']['owner'] );
+$put = $GLOBALS['bs_sent'][1];
+check( 'LinkedIn image bytes PUT to upload URL', 'PUT' === $put[0] && 'https://upload.example/abc' === $put[1] && 'image/jpeg' === $put[2]['headers']['Content-Type'] );
+$li_post = json_decode( $GLOBALS['bs_sent'][2][2]['body'], true );
+check( 'LinkedIn post is an article with link, title, excerpt and thumbnail', 'urn:li:organization:111' === $li_post['author'] && 'https://example.com/ten-ways/' === $li_post['content']['article']['source'] && 'Ten Ways To Train A Thoroughbred' === $li_post['content']['article']['title'] && 'A short summary.' === $li_post['content']['article']['description'] && 'urn:li:image:IMG1' === $li_post['content']['article']['thumbnail'] );
+check( 'LinkedIn commentary is escaped', 'Big news \\(really\\) {hashtag|\\#|SEO}' === $li_post['commentary'] && 'PUBLIC' === $li_post['visibility'] && 'PUBLISHED' === $li_post['lifecycleState'] );
+check( 'LinkedIn share is logged', 1 === count( $GLOBALS['wpdb']->rows ) && 'linkedin' === $GLOBALS['wpdb']->rows[0]['network'] && 1 === $GLOBALS['wpdb']->rows[0]['success'] );
+
+// No featured image: posts without a thumbnail, no upload.
+reset_state();
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'li-token' ) ) );
+update_option( LinkedIn_Connection::AUTH_OPTION, array( 'expires_at' => time() + 50 * DAY_IN_SECONDS ) );
+bs_fake_response( '', 201, array( 'x-restli-id' => 'urn:li:share:778' ) );
+$results = Share_Service::share( new WP_Post(), array( 'linkedin:111' ), array( 'linkedin' => 'Hi' ) );
+$li_post = json_decode( $GLOBALS['bs_sent'][0][2]['body'], true );
+check( 'LinkedIn without featured image skips upload', $results[0]['success'] && 1 === count( $GLOBALS['bs_sent'] ) && ! isset( $li_post['content']['article']['thumbnail'] ) && 'Hello world.' === $li_post['content']['article']['description'] );
+
+// Image upload fails: still posts, without thumbnail.
+reset_state();
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'li-token' ) ) );
+bs_fake_response( array( 'message' => 'nope' ), 500 );
+bs_fake_response( '', 201, array( 'x-restli-id' => 'urn:li:share:779' ) );
+$post                       = new WP_Post();
+$post->thumb_id             = 5;
+$GLOBALS['bs_current_post'] = $post;
+$results = Share_Service::share( $post, array( 'linkedin:111' ), array( 'linkedin' => 'Hi' ) );
+check( 'LinkedIn image failure does not block the post', $results[0]['success'] && ! isset( json_decode( $GLOBALS['bs_sent'][1][2]['body'], true )['content']['article']['thumbnail'] ) );
+
+// Expired without refresh token: clear error, nothing sent.
+reset_state();
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'li-token' ) ) );
+update_option( LinkedIn_Connection::AUTH_OPTION, array( 'expires_at' => time() - 10 ) );
+$results = Share_Service::share( new WP_Post(), array( 'linkedin:111' ), array( 'linkedin' => 'Hi' ) );
+check( 'expired LinkedIn sign-in fails with reconnect message', ! $results[0]['success'] && false !== strpos( $results[0]['error'], 'Reconnect' ) && empty( $GLOBALS['bs_sent'] ) );
+check( 'expired LinkedIn sign-in shows as error status', 'error' === LinkedIn_Connection::status()['level'] );
+
+// Near expiry with refresh token: renews first, then posts with new token.
+reset_state();
+Settings::save( array( 'linkedin_client_id' => 'li-id', 'linkedin_client_secret' => 'li-secret' ) );
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'old-token' ) ) );
+update_option( LinkedIn_Connection::AUTH_OPTION, array( 'expires_at' => time() + 2 * DAY_IN_SECONDS, 'refresh' => Crypto::encrypt( 'refresh-1' ), 'refresh_expires_at' => time() + 300 * DAY_IN_SECONDS ) );
+bs_fake_response( array( 'access_token' => 'new-token', 'expires_in' => 5184000, 'refresh_token' => 'refresh-1', 'refresh_token_expires_in' => 25000000 ) );
+bs_fake_response( '', 201, array( 'x-restli-id' => 'urn:li:share:780' ) );
+$results = Share_Service::share( new WP_Post(), array( 'linkedin:111' ), array( 'linkedin' => 'Hi' ) );
+check( 'LinkedIn refresh request uses the refresh token', 'refresh_token' === $GLOBALS['bs_sent'][0][2]['body']['grant_type'] && 'refresh-1' === $GLOBALS['bs_sent'][0][2]['body']['refresh_token'] );
+check( 'LinkedIn posts with the renewed token', $results[0]['success'] && 'Bearer new-token' === $GLOBALS['bs_sent'][1][2]['headers']['Authorization'] );
+check( 'renewed LinkedIn token saved', 'new-token' === Accounts::token( Accounts::get( 'linkedin:111' ) ) && LinkedIn_Connection::auth()['expires_at'] > time() + 50 * DAY_IN_SECONDS );
+check( 'LinkedIn with refresh token reports auto-renewal', false !== strpos( LinkedIn_Connection::status()['text'], 'automatically' ) );
+check( 'refresh token stored encrypted', false === strpos( serialize( get_option( LinkedIn_Connection::AUTH_OPTION ) ), 'refresh-1' ) );
+
+// LinkedIn API error is reported.
+reset_state();
+Accounts::replace_group( 'linkedin', array( array( 'network' => 'linkedin', 'remote_id' => '111', 'name' => 'TI', 'token' => 'li-token' ) ) );
+bs_fake_response( array( 'message' => 'Token revoked', 'status' => 401 ), 401 );
+$results = Share_Service::share( new WP_Post(), array( 'linkedin:111' ), array( 'linkedin' => 'Hi' ) );
+check( 'LinkedIn 401 suggests reconnecting', ! $results[0]['success'] && false !== strpos( $results[0]['error'], 'Token revoked' ) && false !== strpos( $results[0]['error'], 'Reconnect LinkedIn' ) );
+check( 'LinkedIn is registered as a network', null !== \BlogShare\Networks\Network_Registry::get( 'linkedin' ) );
 
 echo "\n" . ( $count - $failures ) . " of $count passed\n";
 exit( $failures ? 1 : 0 );

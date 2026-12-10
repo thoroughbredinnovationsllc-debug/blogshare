@@ -7,6 +7,7 @@
 define( 'ABSPATH', __DIR__ . '/' );
 define( 'MINUTE_IN_SECONDS', 60 );
 define( 'ARRAY_A', 'ARRAY_A' );
+define( 'DAY_IN_SECONDS', 86400 );
 
 $GLOBALS['bs_options'] = array();
 $GLOBALS['bs_meta']    = array();
@@ -94,8 +95,31 @@ function add_query_arg( $args, $url ) {
 function wp_json_encode( $data ) {
 	return json_encode( $data );
 }
-function bs_fake_response( $body ) {
-	$GLOBALS['bs_http'][] = array( 'body' => is_string( $body ) ? $body : json_encode( $body ) );
+function bs_fake_response( $body, $code = 200, $headers = array() ) {
+	$GLOBALS['bs_http'][] = array(
+		'body'     => is_string( $body ) ? $body : json_encode( $body ),
+		'response' => array( 'code' => $code ),
+		'headers'  => $headers,
+	);
+}
+function wp_remote_request( $url, $args = array() ) {
+	$GLOBALS['bs_sent'][] = array( $args['method'], $url, $args );
+	return array_shift( $GLOBALS['bs_http'] );
+}
+function wp_remote_retrieve_response_code( $response ) {
+	return isset( $response['response']['code'] ) ? $response['response']['code'] : '';
+}
+function wp_remote_retrieve_header( $response, $name ) {
+	return isset( $response['headers'][ $name ] ) ? $response['headers'][ $name ] : '';
+}
+function delete_option( $name ) {
+	unset( $GLOBALS['bs_options'][ $name ] );
+}
+function wp_date( $format, $ts ) {
+	return gmdate( 'Y-m-d', $ts );
+}
+function get_attached_file( $id ) {
+	return __DIR__ . '/fixtures/photo.jpg';
 }
 function wp_remote_get( $url, $args = array() ) {
 	$GLOBALS['bs_sent'][] = array( 'GET', $url, $args );
@@ -165,4 +189,7 @@ require $root . '/includes/networks/class-meta-client.php';
 require $root . '/includes/networks/class-facebook.php';
 require $root . '/includes/networks/class-instagram.php';
 require $root . '/includes/networks/class-meta-connection.php';
+require $root . '/includes/networks/class-linkedin-client.php';
+require $root . '/includes/networks/class-linkedin-connection.php';
+require $root . '/includes/networks/class-linkedin.php';
 require $root . '/includes/class-share-service.php';
