@@ -7,6 +7,7 @@
 
 namespace BlogShare;
 
+use BlogShare\Networks\LinkedIn_Connection;
 use BlogShare\Networks\Meta_Connection;
 use BlogShare\Networks\Network_Registry;
 
@@ -131,6 +132,20 @@ class Settings_Page {
 						<p class="description"><?php esc_html_e( 'Add this under Valid OAuth Redirect URIs in your Meta app\'s Facebook Login settings.', 'blogshare' ); ?></p></td>
 					</tr>
 				</table>
+
+				<h2><?php esc_html_e( 'LinkedIn app (company Pages)', 'blogshare' ); ?></h2>
+				<table class="form-table" role="presentation">
+					<tr>
+						<th scope="row"><label for="blogshare_li_client_id"><?php esc_html_e( 'Client ID', 'blogshare' ); ?></label></th>
+						<td><input type="text" class="regular-text" id="blogshare_li_client_id" name="blogshare[linkedin_client_id]" value="<?php echo esc_attr( Settings::get( 'linkedin_client_id' ) ); ?>" /></td>
+					</tr>
+					<?php self::secret_row( 'linkedin_client_secret', __( 'Client Secret', 'blogshare' ) ); ?>
+					<tr>
+						<th scope="row"><?php esc_html_e( 'Redirect URL', 'blogshare' ); ?></th>
+						<td><code><?php echo esc_html( LinkedIn_Connection::redirect_uri() ); ?></code>
+						<p class="description"><?php esc_html_e( 'Add this under Auth > Authorized redirect URLs for your app in the LinkedIn Developer Portal.', 'blogshare' ); ?></p></td>
+					</tr>
+				</table>
 				<?php submit_button( __( 'Save settings', 'blogshare' ) ); ?>
 			</form>
 
@@ -147,7 +162,24 @@ class Settings_Page {
 				<em><?php esc_html_e( 'Save the Meta App ID and App Secret to connect Facebook and Instagram.', 'blogshare' ); ?></em>
 			<?php endif; ?>
 			</p>
-			<p class="description"><?php esc_html_e( 'Connecting again refreshes the list of Pages and Instagram accounts.', 'blogshare' ); ?></p>
+			<p>
+			<?php if ( LinkedIn_Connection::is_configured() ) : ?>
+				<a class="button button-primary" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=blogshare_linkedin_connect' ), 'blogshare_linkedin_connect' ) ); ?>"><?php esc_html_e( 'Connect LinkedIn', 'blogshare' ); ?></a>
+				<?php if ( Accounts::all( 'linkedin' ) ) : ?>
+					<a class="button" href="<?php echo esc_url( wp_nonce_url( admin_url( 'admin-post.php?action=blogshare_linkedin_disconnect' ), 'blogshare_linkedin_disconnect' ) ); ?>"><?php esc_html_e( 'Disconnect LinkedIn', 'blogshare' ); ?></a>
+				<?php endif; ?>
+			<?php else : ?>
+				<em><?php esc_html_e( 'Save the LinkedIn Client ID and Client Secret to connect LinkedIn Pages.', 'blogshare' ); ?></em>
+			<?php endif; ?>
+			</p>
+			<?php
+			$li_status = LinkedIn_Connection::status();
+			if ( $li_status ) :
+				$li_class = 'ok' === $li_status['level'] ? 'notice-info' : ( 'warning' === $li_status['level'] ? 'notice-warning' : 'notice-error' );
+				?>
+				<div class="notice inline <?php echo esc_attr( $li_class ); ?>"><p><?php echo esc_html( $li_status['text'] ); ?></p></div>
+			<?php endif; ?>
+			<p class="description"><?php esc_html_e( 'Connecting again refreshes the list of Pages and accounts.', 'blogshare' ); ?></p>
 		</div>
 		<?php
 	}

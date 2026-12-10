@@ -17,7 +17,7 @@ class Settings {
 	const OPTION = 'blogshare_settings';
 
 	/** Fields that are stored encrypted. */
-	const SECRET_FIELDS = array( 'anthropic_api_key', 'meta_app_secret' );
+	const SECRET_FIELDS = array( 'anthropic_api_key', 'meta_app_secret', 'linkedin_client_secret' );
 
 	const DEFAULT_MODEL = 'claude-sonnet-5-5';
 
@@ -31,12 +31,14 @@ class Settings {
 		return wp_parse_args(
 			is_array( $stored ) ? $stored : array(),
 			array(
-				'anthropic_api_key' => '',
-				'anthropic_model'   => self::DEFAULT_MODEL,
-				'meta_app_id'       => '',
-				'meta_app_secret'   => '',
-				'meta_config_id'    => '',
-				'brand_voice'       => '',
+				'anthropic_api_key'      => '',
+				'anthropic_model'        => self::DEFAULT_MODEL,
+				'meta_app_id'            => '',
+				'meta_app_secret'        => '',
+				'meta_config_id'         => '',
+				'linkedin_client_id'     => '',
+				'linkedin_client_secret' => '',
+				'brand_voice'            => '',
 			)
 		);
 	}
@@ -53,6 +55,9 @@ class Settings {
 		}
 		if ( 'meta_app_secret' === $key && defined( 'BLOGSHARE_META_APP_SECRET' ) && '' !== BLOGSHARE_META_APP_SECRET ) {
 			return (string) BLOGSHARE_META_APP_SECRET;
+		}
+		if ( 'linkedin_client_secret' === $key && defined( 'BLOGSHARE_LINKEDIN_CLIENT_SECRET' ) && '' !== BLOGSHARE_LINKEDIN_CLIENT_SECRET ) {
+			return (string) BLOGSHARE_LINKEDIN_CLIENT_SECRET;
 		}
 		$all   = self::all();
 		$value = isset( $all[ $key ] ) ? (string) $all[ $key ] : '';
@@ -77,8 +82,9 @@ class Settings {
 	 */
 	public static function from_constant( $key ) {
 		$map = array(
-			'anthropic_api_key' => 'BLOGSHARE_ANTHROPIC_API_KEY',
-			'meta_app_secret'   => 'BLOGSHARE_META_APP_SECRET',
+			'anthropic_api_key'      => 'BLOGSHARE_ANTHROPIC_API_KEY',
+			'meta_app_secret'        => 'BLOGSHARE_META_APP_SECRET',
+			'linkedin_client_secret' => 'BLOGSHARE_LINKEDIN_CLIENT_SECRET',
 		);
 		return isset( $map[ $key ] ) && defined( $map[ $key ] ) && '' !== constant( $map[ $key ] );
 	}
@@ -91,7 +97,7 @@ class Settings {
 	public static function save( array $input ) {
 		$current = self::all();
 
-		foreach ( array( 'anthropic_model', 'meta_app_id', 'meta_config_id' ) as $field ) {
+		foreach ( array( 'anthropic_model', 'meta_app_id', 'meta_config_id', 'linkedin_client_id' ) as $field ) {
 			if ( isset( $input[ $field ] ) ) {
 				$current[ $field ] = sanitize_text_field( wp_unslash( $input[ $field ] ) );
 			}

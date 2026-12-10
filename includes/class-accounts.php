@@ -97,6 +97,25 @@ class Accounts {
 	}
 
 	/**
+	 * Give every account of a group a new access token, keeping everything
+	 * else (used when a network refreshes an expiring token).
+	 *
+	 * @param string $group Group id.
+	 * @param string $token New plain-text token.
+	 * @param array  $extra Extra fields to merge into each account's "extra".
+	 */
+	public static function update_group_token( $group, $token, array $extra = array() ) {
+		$all = self::all();
+		foreach ( $all as $key => $account ) {
+			if ( isset( $account['group'] ) && $account['group'] === $group ) {
+				$all[ $key ]['token'] = Crypto::encrypt( $token );
+				$all[ $key ]['extra'] = array_merge( (array) $account['extra'], $extra );
+			}
+		}
+		update_option( self::OPTION, $all, false );
+	}
+
+	/**
 	 * Remove one account.
 	 *
 	 * @param string $key Account key.

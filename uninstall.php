@@ -13,6 +13,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 
 delete_option( 'blogshare_settings' );
 delete_option( 'blogshare_accounts' );
+delete_option( 'blogshare_linkedin_auth' );
 delete_post_meta_by_key( '_blogshare_teasers' );
 
 if ( defined( 'BLOGSHARE_DELETE_LOG_ON_UNINSTALL' ) && BLOGSHARE_DELETE_LOG_ON_UNINSTALL ) {

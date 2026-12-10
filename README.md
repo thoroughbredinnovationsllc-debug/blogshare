@@ -2,8 +2,8 @@
 
 WordPress plugin that shares an existing post to social accounts. Claude writes a teaser tuned for each platform, and every share links back to the original post.
 
-**Phase 1:** Facebook Pages and Instagram professional accounts.
-**Planned:** LinkedIn, Bluesky, Blogger, Tumblr, Threads, Google Business Profile, maybe Medium and Substack, plus a client-facing share log in SuiteDash.
+**Supported:** Facebook Pages, Instagram professional accounts, and LinkedIn company Pages.
+**Planned:** Bluesky, Blogger, Tumblr, Threads, Google Business Profile, maybe Medium and Substack, plus a client-facing share log in SuiteDash.
 
 ## How it works
 
@@ -18,6 +18,7 @@ Sharing is always manual, never automatic on publish. Only administrators see th
 | Platform | What gets posted |
 | --- | --- |
 | Facebook Page | Link post: the teaser plus the post URL, which Facebook shows as a preview card. |
+| LinkedIn Page | Article post: the teaser plus a link card for the post, built from the post title, excerpt (or opening text), and featured image (JPEG, PNG or GIF). If the image upload fails, the post goes out without a thumbnail. Hashtags in the teaser become real LinkedIn hashtags. |
 | Instagram | The post's featured image with the teaser as caption, ending in "Read the full post: link in bio" and the URL. Instagram does not make caption links clickable. The featured image must be a JPEG, and the site must be publicly reachable so Instagram can fetch it. |
 
 ## Setup
@@ -42,11 +43,26 @@ Because only people with a role on the app (you and your team) sign in, Meta's A
 
 Connecting again refreshes the list. Page tokens made this way do not expire, but they stop working if the person who connected changes their Facebook password or loses access to the Page; reconnect then.
 
+### 4. LinkedIn app (one-time, reusable across your sites)
+
+LinkedIn only lets apps post to company Pages after it approves them for the **Community Management API**. The approval is for registered businesses; a personal email address will not pass.
+
+1. At <https://www.linkedin.com/developers/apps> click **Create app**. Use your company LinkedIn Page as the app's Page, and a name and logo that do not contain "LinkedIn", "Linked" or "In".
+2. On the app's **Settings** tab, click **Verify** next to the Page and send the link to a **super admin** of that Page, who approves it.
+3. On the **Products** tab, request **Community Management API**. Use a new app that has no other products: LinkedIn only offers it on such apps. Fill in the Development tier form with your business email (it gets verified), legal business name, registered address, website and privacy policy URL, and pick the **Page Management** use case.
+4. Wait for LinkedIn's review. The Development tier is enough for posting to your own Pages: it allows 500 API calls per app per day, and each share uses 2 to 4. LinkedIn expects apps to move to the Standard tier within 12 months; that review needs a screen recording of the plugin and is only needed if LinkedIn asks.
+5. On the **Auth** tab, add each site's **Redirect URL** (shown on Settings > Blog Share) under **Authorized redirect URLs for your app**, and copy the **Client ID** and **Client Secret** into Settings > Blog Share.
+6. Click **Connect LinkedIn** and sign in as a LinkedIn member who is an **Admin** or **Content admin** of the Pages. Every such Page is added.
+
+LinkedIn sign-ins last 60 days. If LinkedIn has approved the app for refresh tokens, the plugin renews the sign-in automatically for up to a year; otherwise click **Connect LinkedIn** again before it expires. The settings page shows the expiry date, and every admin screen shows a warning in the last 14 days.
+
+LinkedIn retires each API version about a year after release. The plugin sends version `202611` (`BlogShare\Networks\LinkedIn_Client::VERSION`); update it, or use the `blogshare_linkedin_api_version` filter, before November 2027.
+
 ## Security
 
-- The Anthropic key, Meta App Secret, and every access token are encrypted (libsodium secretbox) before they are saved in the database, and are never shown again after saving.
+- The Anthropic key, Meta App Secret, LinkedIn Client Secret, and every access and refresh token are encrypted (libsodium secretbox) before they are saved in the database, and are never shown again after saving.
 - The encryption key is derived from the site's WordPress salts. To use your own, add `define( 'BLOGSHARE_ENCRYPTION_KEY', '...long random string...' );` to `wp-config.php` before connecting accounts. Changing the key or the salts means reconnecting accounts and re-entering keys.
-- Optionally keep secrets out of the database entirely: `define( 'BLOGSHARE_ANTHROPIC_API_KEY', '...' );` and `define( 'BLOGSHARE_META_APP_SECRET', '...' );`.
+- Optionally keep secrets out of the database entirely: `define( 'BLOGSHARE_ANTHROPIC_API_KEY', '...' );` and `define( 'BLOGSHARE_META_APP_SECRET', '...' );` and `define( 'BLOGSHARE_LINKEDIN_CLIENT_SECRET', '...' );`.
 - Graph API calls include `appsecret_proof`.
 
 ## Share log (for the SuiteDash dashboard later)
@@ -65,7 +81,7 @@ Implement `BlogShare\Networks\Network` (`id`, `label`, `teaser_guidelines`, `max
 
 ```php
 add_filter( 'blogshare_networks', function ( $networks ) {
-	$networks[] = new My_LinkedIn_Network();
+	$networks[] = new My_Bluesky_Network();
 	return $networks;
 } );
 ```
